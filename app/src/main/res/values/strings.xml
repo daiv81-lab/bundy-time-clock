@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Bundy</string>
+    <string name="widget_desc">One-tap clock in and out</string>
+</resources>

@@ -1,0 +1,20 @@
+<resources>
+    <style name="AppTheme" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:statusBarColor">@color/bg</item>
+        <item name="android:navigationBarColor">@color/bg</item>
+        <item name="android:colorAccent">@color/lime</item>
+        <item name="android:textColorPrimary">@color/text</item>
+    </style>
+
+    <style name="DialogTheme" parent="android:Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">@color/lime</item>
+        <item name="android:colorBackground">@color/surf</item>
+        <item name="android:textColorPrimary">@color/text</item>
+    </style>
+
+    <style name="PickerTheme" parent="android:Theme.Material.Dialog">
+        <item name="android:colorAccent">@color/lime</item>
+        <item name="android:colorBackground">@color/surf</item>
+    </style>
+</resources>
