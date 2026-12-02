@@ -1168,13 +1168,19 @@ class MainActivity : Activity() {
             },
             lp(MATCH, WRAP).m(0, dp(10), 0, 0)
         )
+        c.addView(
+            chip("GET A GMAIL APP PASSWORD", false) {
+                startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://myaccount.google.com/apppasswords")))
+            },
+            lp(MATCH, WRAP).m(0, dp(6), 0, 0)
+        )
         if (prefs.mailStatus.isNotEmpty()) {
             c.addView(tv(prefs.mailStatus, 12f, if (prefs.mailStatus.startsWith("Failed")) C.ORANGE else C.MUTED, MONO_REG), lp(WRAP, WRAP).m(0, dp(8), 0, 0))
         }
         c.addView(
             tv(
                 "Weekly goes out after your last work day's shift is over and you've clocked out, or at midnight if you didn't work that day. " +
-                    "Monthly does the same on the last day of the month. Gmail needs an App Password (Google Account \u2192 Security \u2192 2-Step Verification \u2192 App passwords), not your normal one. " +
+                    "Monthly does the same on the last day of the month. Gmail needs an App Password, not your normal one: turn on 2-Step Verification, then open the App passwords page (button above), name it Bundy and paste the 16-character code here. " +
                     "It's stored encrypted on this phone, and the app only goes online to send these emails.",
                 11f, C.MUTED, MONO_REG
             ),
