@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
+import android.text.InputType
 import android.text.format.DateFormat
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -20,6 +21,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewTreeObserver
 import android.widget.CheckBox
+import android.widget.EditText
 import android.widget.Chronometer
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -56,6 +58,8 @@ class MainActivity : Activity() {
         askNotificationPermission()
         Reminders.schedule(this)
         ClockWidget.updateAll(this)
+        ReportMail.scheduleCheck(this)
+        ReportMail.kick(this)
     }
 
     override fun onResume() {
@@ -1041,10 +1045,141 @@ class MainActivity : Activity() {
         c3.addView(wk, lp(MATCH, WRAP).m(0, dp(14), 0, 0))
         col.addView(c3, lp(MATCH, WRAP).m(0, 0, 0, dp(14)))
 
+        col.addView(mailCard(), lp(MATCH, WRAP).m(0, 0, 0, dp(14)))
+
         col.addView(
-            tv("Add the widget: long-press your home screen → Widgets → Bundy.", 12f, C.MUTED, MONO_REG),
+            tv("Add the widget: long-press your home screen \u2192 Widgets \u2192 Bundy.", 12f, C.MUTED, MONO_REG),
             lp(WRAP, WRAP).m(0, dp(4), 0, 0)
         )
+        val ver = try {
+            val pi = packageManager.getPackageInfo(packageName, 0)
+            pi.versionName + " (build " + pi.versionCode + ")"
+        } catch (e: Exception) {
+            "?"
+        }
+        col.addView(tv("Bundy v" + ver, 12f, C.MUTED, MONO_REG), lp(WRAP, WRAP).m(0, dp(8), 0, 0))
         return sv
+    }
+
+    // ---------------------------------------------------------------- EMAIL REPORTS
+
+    private fun askText(title: String, current: String, kind: Int, onOk: (String) -> Unit) {
+        val et = EditText(this)
+        et.setText(current)
+        et.setSelection(et.text.length)
+        et.setTextColor(C.TEXT)
+        et.inputType = when (kind) {
+            1 -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+            2 -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            else -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+        }
+        val pad = LinearLayout(this)
+        pad.setPadding(dp(20), dp(8), dp(20), 0)
+        pad.addView(et, lp(MATCH, WRAP))
+        AlertDialog.Builder(this, R.style.DialogTheme)
+            .setTitle(title)
+            .setView(pad)
+            .setPositiveButton("SAVE") { _, _ -> onOk(et.text.toString().trim()) }
+            .setNegativeButton("CANCEL", null)
+            .show()
+    }
+
+    private fun fieldRow(label: String, value: String, onTap: () -> Unit): LinearLayout {
+        val r = LinearLayout(this)
+        r.orientation = LinearLayout.HORIZONTAL
+        r.gravity = Gravity.CENTER_VERTICAL
+        r.setPadding(0, dp(11), 0, dp(11))
+        r.addView(tv(label, 14f, C.TEXT, COND, 0.03f), lp(0, WRAP, 1f))
+        val v = tv(value, 13f, C.MUTED, MONO_REG)
+        v.gravity = Gravity.END
+        v.maxLines = 1
+        v.ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+        r.addView(v, lp(0, WRAP, 1.3f))
+        r.setOnClickListener { onTap() }
+        return r
+    }
+
+    private fun mailCard(): LinearLayout {
+        val c = card("EMAIL REPORTS")
+        c.addView(switchRow("Email me weekly and monthly reports", prefs.mailOn) { on ->
+            if (on && !prefs.mailReady()) {
+                toast("Add your email and app password first")
+                render()
+            } else {
+                prefs.mailOn = on
+                if (on) prefs.mailEnabledAt = System.currentTimeMillis()
+                ReportMail.scheduleCheck(this)
+                ReportMail.kick(this)
+                render()
+            }
+        })
+        c.addView(
+            fieldRow("Your email", if (prefs.mailUser.isEmpty()) "tap to set" else prefs.mailUser) {
+                askText("Your email address", prefs.mailUser, 1) { prefs.mailUser = it; render() }
+            }
+        )
+        c.addView(
+            fieldRow("App password", if (prefs.mailPassEnc.isEmpty()) "tap to set" else "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022") {
+                askText("App password", "", 2) {
+                    if (it.isNotEmpty()) prefs.mailPassEnc = Secret.enc(it.replace(" ", ""))
+                    render()
+                }
+            }
+        )
+        c.addView(
+            fieldRow("Send to", if (prefs.mailTo.isEmpty()) "same as above" else prefs.mailTo) {
+                askText("Send reports to (blank = your email)", prefs.mailTo, 1) { prefs.mailTo = it; render() }
+            }
+        )
+        c.addView(
+            fieldRow("Mail server", prefs.mailHost + ":" + prefs.mailPort) {
+                askText("Server as host:port", prefs.mailHost + ":" + prefs.mailPort, 0) {
+                    val parts = it.split(":")
+                    if (parts[0].isNotBlank()) prefs.mailHost = parts[0].trim()
+                    val port = if (parts.size > 1) parts[1].trim().toIntOrNull() else null
+                    if (port != null) prefs.mailPort = port
+                    render()
+                }
+            }
+        )
+        c.addView(switchRow("Weekly report", prefs.mailWeekly) {
+            prefs.mailWeekly = it
+            ReportMail.kick(this)
+        })
+        c.addView(switchRow("Monthly report", prefs.mailMonthly) {
+            prefs.mailMonthly = it
+            ReportMail.kick(this)
+        })
+        c.addView(
+            chip("SEND TEST EMAIL", false) {
+                if (!prefs.mailReady()) {
+                    toast("Add your email and app password first")
+                } else {
+                    toast("Sending\u2026")
+                    Thread {
+                        val ps = Reports.trunc(Period.WEEK, System.currentTimeMillis(), prefs.weekStart).timeInMillis
+                        val err = ReportMail.send(this, Period.WEEK, ps, true)
+                        runOnUiThread {
+                            toast(if (err == null) "Sent to " + prefs.toAddr() else "Failed: " + err)
+                            render()
+                        }
+                    }.start()
+                }
+            },
+            lp(MATCH, WRAP).m(0, dp(10), 0, 0)
+        )
+        if (prefs.mailStatus.isNotEmpty()) {
+            c.addView(tv(prefs.mailStatus, 12f, if (prefs.mailStatus.startsWith("Failed")) C.ORANGE else C.MUTED, MONO_REG), lp(WRAP, WRAP).m(0, dp(8), 0, 0))
+        }
+        c.addView(
+            tv(
+                "Weekly goes out after your last work day's shift is over and you've clocked out, or at midnight if you didn't work that day. " +
+                    "Monthly does the same on the last day of the month. Gmail needs an App Password (Google Account \u2192 Security \u2192 2-Step Verification \u2192 App passwords), not your normal one. " +
+                    "It's stored encrypted on this phone, and the app only goes online to send these emails.",
+                11f, C.MUTED, MONO_REG
+            ),
+            lp(MATCH, WRAP).m(0, dp(10), 0, 0)
+        )
+        return c
     }
 }

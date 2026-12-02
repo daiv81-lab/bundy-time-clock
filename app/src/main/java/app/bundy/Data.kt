@@ -125,6 +125,49 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("decimal", false)
         set(v) = sp.edit().putBoolean("decimal", v).apply()
 
+    // ---- emailed reports
+    var mailOn: Boolean
+        get() = sp.getBoolean("mailOn", false)
+        set(v) = sp.edit().putBoolean("mailOn", v).apply()
+    var mailWeekly: Boolean
+        get() = sp.getBoolean("mailWeekly", true)
+        set(v) = sp.edit().putBoolean("mailWeekly", v).apply()
+    var mailMonthly: Boolean
+        get() = sp.getBoolean("mailMonthly", true)
+        set(v) = sp.edit().putBoolean("mailMonthly", v).apply()
+    var mailUser: String
+        get() = sp.getString("mailUser", "") ?: ""
+        set(v) = sp.edit().putString("mailUser", v).apply()
+    var mailTo: String
+        get() = sp.getString("mailTo", "") ?: ""
+        set(v) = sp.edit().putString("mailTo", v).apply()
+    var mailHost: String
+        get() = sp.getString("mailHost", "smtp.gmail.com") ?: "smtp.gmail.com"
+        set(v) = sp.edit().putString("mailHost", v).apply()
+    var mailPort: Int
+        get() = sp.getInt("mailPort", 465)
+        set(v) = sp.edit().putInt("mailPort", v).apply()
+    var mailPassEnc: String
+        get() = sp.getString("mailPassEnc", "") ?: ""
+        set(v) = sp.edit().putString("mailPassEnc", v).apply()
+    var mailEnabledAt: Long
+        get() = sp.getLong("mailEnabledAt", 0L)
+        set(v) = sp.edit().putLong("mailEnabledAt", v).apply()
+    var sentWeek: Long
+        get() = sp.getLong("sentWeek", 0L)
+        set(v) = sp.edit().putLong("sentWeek", v).apply()
+    var sentMonth: Long
+        get() = sp.getLong("sentMonth", 0L)
+        set(v) = sp.edit().putLong("sentMonth", v).apply()
+    var mailStatus: String
+        get() = sp.getString("mailStatus", "") ?: ""
+        set(v) = sp.edit().putString("mailStatus", v).apply()
+
+    fun mailPass(): String = Secret.dec(mailPassEnc)
+    fun mailReady(): Boolean = mailUser.isNotBlank() && mailPassEnc.isNotBlank()
+    fun toAddr(): String = if (mailTo.isBlank()) mailUser else mailTo
+    fun sentFor(p: Period): Long = if (p == Period.WEEK) sentWeek else sentMonth
+
     val shiftMs: Long
         get() {
             var d = endMin - startMin

@@ -11,8 +11,8 @@ android {
         applicationId = "app.bundy.timeclock"
         minSdk = 26
         targetSdk = 34
-        versionCode = 3
-        versionName = "1.1.1"
+        versionCode = 4
+        versionName = "1.2.0"
     }
 
     // Fixed key so every build can be installed over the previous one (keeps your data).

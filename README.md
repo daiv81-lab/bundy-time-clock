@@ -7,7 +7,9 @@ A bare-bones shift clock for Android. In shift / off shift, one tap, from the ho
 - Standard shift + work days, with a notification if you haven't clocked in or out on time
   (notification buttons let you clock in/out now, or backdate to the scheduled time)
 - Reports: day / week / month / year totals, vs. expected hours
-- No account, no ads, no internet permission. Data stays on the phone.
+- Optional emailed weekly and monthly reports (Excel attached), sent by the app itself over SMTP
+- Excel export of any date range, calendar log with editable days
+- No account, no ads, no tracking. Data stays on the phone; the app only goes online to send the emails you turn on.
 
 Named after Willard Bundy, who built the first mechanical time clock.
 

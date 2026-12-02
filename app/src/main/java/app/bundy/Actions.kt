@@ -49,6 +49,8 @@ object ClockOps {
         ClockWidget.updateAll(ctx)
         Reminders.dismiss(ctx)
         Reminders.schedule(ctx)
+        ReportMail.kick(ctx)
+        ReportMail.scheduleCheck(ctx)
         listener?.invoke()
     }
 }
@@ -273,10 +275,16 @@ class AlarmReceiver : BroadcastReceiver() {
                 val t = intent.getLongExtra("t", 0L)
                 ClockOps.clockOutAt(ctx, if (t <= 0L) System.currentTimeMillis() else t)
             }
+            ReportMail.ACT_CHECK -> {
+                ReportMail.kick(ctx)
+                ReportMail.scheduleCheck(ctx)
+            }
             else -> {
                 // boot, time or timezone change, app update
                 Reminders.schedule(ctx)
                 ClockWidget.updateAll(ctx)
+                ReportMail.scheduleCheck(ctx)
+                ReportMail.kick(ctx)
             }
         }
     }
