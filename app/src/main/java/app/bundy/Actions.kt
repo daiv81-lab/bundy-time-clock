@@ -51,6 +51,7 @@ object ClockOps {
         Reminders.schedule(ctx)
         ReportMail.kick(ctx)
         ReportMail.scheduleCheck(ctx)
+        WearBridge.push(ctx)
         listener?.invoke()
     }
 }
@@ -285,6 +286,7 @@ class AlarmReceiver : BroadcastReceiver() {
                 ClockWidget.updateAll(ctx)
                 ReportMail.scheduleCheck(ctx)
                 ReportMail.kick(ctx)
+                WearBridge.push(ctx)
             }
         }
     }

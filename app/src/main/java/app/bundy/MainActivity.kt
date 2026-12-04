@@ -60,6 +60,7 @@ class MainActivity : Activity() {
         ClockWidget.updateAll(this)
         ReportMail.scheduleCheck(this)
         ReportMail.kick(this)
+        WearBridge.push(this)
     }
 
     override fun onResume() {

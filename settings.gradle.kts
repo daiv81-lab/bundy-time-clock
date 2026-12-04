@@ -13,3 +13,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "Bundy"
 include(":app")
+include(":wear")

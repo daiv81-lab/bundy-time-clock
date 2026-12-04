@@ -31,5 +31,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk Bundy.apk
+          cp wear/build/outputs/apk/debug/wear-debug.apk BundyWatch.apk
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest Bundy.apk --title "Bundy - latest build" --notes "Build ${{ github.run_number }}"
+          gh release create latest Bundy.apk BundyWatch.apk --title "Bundy - latest build" --notes "Build ${{ github.run_number }}"
