@@ -75,6 +75,49 @@ object Exporter {
 
     private fun dayName(ms: Long): String = SimpleDateFormat("EEE", Locale.getDefault()).format(Date(ms))
 
+    private fun todayEnd(now: Long): Long =
+        Reports.endOf(Period.DAY, Reports.trunc(Period.DAY, now, 1).timeInMillis)
+
+    /** Fills a per-day sheet (header, rows, TOTAL) and returns the last data row for the filter. */
+    private fun dailySheet(sh: SheetB, prefs: Prefs, shifts: List<Shift>, from: Long, limit: Long, includeEmpty: Boolean, now: Long): Int {
+        sh.row(Txt("Date", 1), Txt("Day", 1), Txt("Shifts", 1), Txt("Hours", 1), Txt("Hours (h:mm)", 1), Txt("Expected", 1), Txt("Difference", 1))
+        val byDay = HashMap<Long, MutableList<Shift>>()
+        for (s in shifts) byDay.getOrPut(Reports.trunc(Period.DAY, s.start, 1).timeInMillis) { ArrayList() }.add(s)
+        var tCount = 0.0
+        var tH = 0.0
+        var tF = 0.0
+        var tE = 0.0
+        val cal = Calendar.getInstance()
+        cal.timeInMillis = from
+        while (cal.timeInMillis < limit) {
+            val d = cal.timeInMillis
+            val list = byDay[d] ?: emptyList<Shift>()
+            if (list.isNotEmpty() || includeEmpty) {
+                var dur = 0L
+                for (s in list) dur += Totals.dur(s, now)
+                val h = dur / 3600000.0
+                val exp = if (prefs.isWorkDay(cal.get(Calendar.DAY_OF_WEEK))) prefs.shiftMs / 3600000.0 else 0.0
+                val r = sh.rows + 1
+                sh.row(
+                    Num(dateSerial(d), 2), Txt(dayName(d)), Num(list.size.toDouble(), 0),
+                    Num(h, 4), Num(dur / 86400000.0, 5), Num(exp, 4), Frm("D$r-F$r", h - exp, 4)
+                )
+                tCount += list.size
+                tH += h
+                tF += dur / 86400000.0
+                tE += exp
+            }
+            cal.add(Calendar.DAY_OF_MONTH, 1)
+        }
+        val last = sh.rows
+        sh.row(
+            Txt("TOTAL", 8), Txt(""), Num(tCount, 8),
+            Frm("SUM(D2:D$last)", tH, 6), Frm("SUM(E2:E$last)", tF, 7),
+            Frm("SUM(F2:F$last)", tE, 6), Frm("SUM(G2:G$last)", tH - tE, 6)
+        )
+        return last
+    }
+
     private const val STYLES = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" +
         "<styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">" +
         "<numFmts count=\"4\">" +
@@ -135,45 +178,21 @@ object Exporter {
             Frm("SUM(F2:F$last1)", sumH, 6), Frm("SUM(G2:G$last1)", sumF, 7)
         )
 
-        // ---- sheet 2: one line per day
+        // ---- sheet 2: one line per day (selected range)
         val s2 = SheetB(listOf(12, 7, 8, 9, 13, 10, 11))
-        s2.row(Txt("Date", 1), Txt("Day", 1), Txt("Shifts", 1), Txt("Hours", 1), Txt("Hours (h:mm)", 1), Txt("Expected", 1), Txt("Difference", 1))
-        val byDay = HashMap<Long, MutableList<Shift>>()
-        for (s in shifts) byDay.getOrPut(Reports.trunc(Period.DAY, s.start, 1).timeInMillis) { ArrayList() }.add(s)
-        val todayEnd = Reports.endOf(Period.DAY, Reports.trunc(Period.DAY, now, 1).timeInMillis)
-        val limit = minOf(to, todayEnd)
-        var tCount = 0.0
-        var tH = 0.0
-        var tF = 0.0
-        var tE = 0.0
-        val cal = Calendar.getInstance()
-        cal.timeInMillis = from
-        while (cal.timeInMillis < limit) {
-            val d = cal.timeInMillis
-            val list = byDay[d] ?: emptyList<Shift>()
-            if (list.isNotEmpty() || includeEmpty) {
-                var dur = 0L
-                for (s in list) dur += Totals.dur(s, now)
-                val h = dur / 3600000.0
-                val exp = if (prefs.isWorkDay(cal.get(Calendar.DAY_OF_WEEK))) prefs.shiftMs / 3600000.0 else 0.0
-                val r = s2.rows + 1
-                s2.row(
-                    Num(dateSerial(d), 2), Txt(dayName(d)), Num(list.size.toDouble(), 0),
-                    Num(h, 4), Num(dur / 86400000.0, 5), Num(exp, 4), Frm("D$r-F$r", h - exp, 4)
-                )
-                tCount += list.size
-                tH += h
-                tF += dur / 86400000.0
-                tE += exp
-            }
-            cal.add(Calendar.DAY_OF_MONTH, 1)
-        }
-        val last2 = s2.rows
-        s2.row(
-            Txt("TOTAL", 8), Txt(""), Num(tCount, 8),
-            Frm("SUM(D2:D$last2)", tH, 6), Frm("SUM(E2:E$last2)", tF, 7),
-            Frm("SUM(F2:F$last2)", tE, 6), Frm("SUM(G2:G$last2)", tH - tE, 6)
-        )
+        val last2 = dailySheet(s2, prefs, shifts, from, minOf(to, todayEnd(now)), includeEmpty, now)
+
+        // ---- sheets 3 and 4: month to date / year to date, always relative to today
+        val cal0 = Calendar.getInstance()
+        cal0.timeInMillis = Reports.trunc(Period.DAY, now, 1).timeInMillis
+        cal0.set(Calendar.DAY_OF_MONTH, 1)
+        val monthStart = cal0.timeInMillis
+        cal0.set(Calendar.MONTH, Calendar.JANUARY)
+        val yearStart = cal0.timeInMillis
+        val s3 = SheetB(listOf(12, 7, 8, 9, 13, 10, 11))
+        val last3 = dailySheet(s3, prefs, db.startedBetween(monthStart, todayEnd(now)), monthStart, todayEnd(now), true, now)
+        val s4 = SheetB(listOf(12, 7, 8, 9, 13, 10, 11))
+        val last4 = dailySheet(s4, prefs, db.startedBetween(yearStart, todayEnd(now)), yearStart, todayEnd(now), true, now)
 
         val ns = "xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\""
         val rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -193,6 +212,8 @@ object Exporter {
                     "<Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/>" +
                     "<Override PartName=\"/xl/worksheets/sheet1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>" +
                     "<Override PartName=\"/xl/worksheets/sheet2.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>" +
+                    "<Override PartName=\"/xl/worksheets/sheet3.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>" +
+                    "<Override PartName=\"/xl/worksheets/sheet4.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>" +
                     "<Override PartName=\"/xl/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml\"/>" +
                     "</Types>"
             )
@@ -203,18 +224,23 @@ object Exporter {
             put(
                 "xl/workbook.xml",
                 head + "<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"$rel\">" +
-                    "<sheets><sheet name=\"Shifts\" sheetId=\"1\" r:id=\"rId1\"/><sheet name=\"Daily\" sheetId=\"2\" r:id=\"rId2\"/></sheets></workbook>"
+                    "<sheets><sheet name=\"Shifts\" sheetId=\"1\" r:id=\"rId1\"/><sheet name=\"Daily\" sheetId=\"2\" r:id=\"rId2\"/>" +
+                    "<sheet name=\"Month to date\" sheetId=\"3\" r:id=\"rId4\"/><sheet name=\"Year to date\" sheetId=\"4\" r:id=\"rId5\"/></sheets></workbook>"
             )
             put(
                 "xl/_rels/workbook.xml.rels",
                 head + "<Relationships $ns>" +
                     "<Relationship Id=\"rId1\" Type=\"$rel/worksheet\" Target=\"worksheets/sheet1.xml\"/>" +
                     "<Relationship Id=\"rId2\" Type=\"$rel/worksheet\" Target=\"worksheets/sheet2.xml\"/>" +
+                    "<Relationship Id=\"rId4\" Type=\"$rel/worksheet\" Target=\"worksheets/sheet3.xml\"/>" +
+                    "<Relationship Id=\"rId5\" Type=\"$rel/worksheet\" Target=\"worksheets/sheet4.xml\"/>" +
                     "<Relationship Id=\"rId3\" Type=\"$rel/styles\" Target=\"styles.xml\"/></Relationships>"
             )
             put("xl/styles.xml", STYLES)
             put("xl/worksheets/sheet1.xml", s1.xml(last1))
             put("xl/worksheets/sheet2.xml", s2.xml(last2))
+            put("xl/worksheets/sheet3.xml", s3.xml(last3))
+            put("xl/worksheets/sheet4.xml", s4.xml(last4))
         }
     }
 }
