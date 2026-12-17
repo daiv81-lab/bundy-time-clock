@@ -24,6 +24,7 @@ import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.Chronometer
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
@@ -514,11 +515,13 @@ class MainActivity : Activity() {
                 sec.addView(e, lp(MATCH, WRAP))
             } else {
                 for (s in list) {
+                    val card = LinearLayout(this)
+                    card.orientation = LinearLayout.VERTICAL
+                    card.background = box(C.SURF, 10)
+                    card.setPadding(dp(14), dp(14), dp(14), dp(14))
                     val row = LinearLayout(this)
                     row.orientation = LinearLayout.HORIZONTAL
                     row.gravity = Gravity.CENTER_VERTICAL
-                    row.background = box(C.SURF, 10)
-                    row.setPadding(dp(14), dp(14), dp(14), dp(14))
                     val dur = Totals.dur(s, now)
                     val endMs = s.end
                     val outText = if (endMs == null) "now" else Fmt.time(this, endMs)
@@ -527,8 +530,10 @@ class MainActivity : Activity() {
                     if (endMs == null) row.addView(tv("RUNNING  ", 11f, C.LIME, COND, 0.15f))
                     else if (longShift) row.addView(tv("CHECK  ", 11f, C.ORANGE, COND, 0.15f))
                     row.addView(tv(Fmt.hm(dur, dec), 16f, if (longShift) C.ORANGE else C.TEXT, MONO))
-                    row.setOnClickListener { editShift(s, null) }
-                    sec.addView(row, lp(MATCH, WRAP).m(0, 0, 0, dp(6)))
+                    card.addView(row, lp(MATCH, WRAP))
+                    if (s.note.isNotBlank()) card.addView(tv("ORDER  " + s.note, 12f, C.LIME, COND, 0.1f), lp(MATCH, WRAP).m(0, dp(4), 0, 0))
+                    card.setOnClickListener { editShift(s, null) }
+                    sec.addView(card, lp(MATCH, WRAP).m(0, 0, 0, dp(6)))
                 }
             }
             col.addView(sec, lp(MATCH, WRAP))
@@ -782,6 +787,25 @@ class MainActivity : Activity() {
         box.addView(runBox)
         box.addView(info, lp(WRAP, WRAP).m(dp(4), dp(8), 0, dp(4)))
 
+        val noteEt = EditText(this)
+        noteEt.setText(s?.note ?: "")
+        noteEt.hint = "Order / note (optional)"
+        noteEt.setTextColor(C.TEXT)
+        noteEt.setHintTextColor(C.MUTED)
+        noteEt.setSingleLine(true)
+        noteEt.inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+        box.addView(noteEt, lp(MATCH, WRAP).m(0, dp(6), 0, dp(4)))
+        val recent = db.recentNotes(6)
+        if (recent.isNotEmpty()) {
+            val hs = HorizontalScrollView(this)
+            hs.isHorizontalScrollBarEnabled = false
+            val chips = LinearLayout(this)
+            chips.orientation = LinearLayout.HORIZONTAL
+            for (n in recent) chips.addView(chip(n, false) { noteEt.setText(n); noteEt.setSelection(n.length) }, lp(WRAP, WRAP).m(0, 0, dp(6), 0))
+            hs.addView(chips)
+            box.addView(hs, lp(MATCH, WRAP).m(0, 0, 0, dp(4)))
+        }
+
         val b = AlertDialog.Builder(this, R.style.DialogTheme)
             .setTitle(if (s == null) "Add shift" else "Edit shift")
             .setView(box)
@@ -810,7 +834,8 @@ class MainActivity : Activity() {
                     val ce = clash.end?.let { Fmt.time(this, it) } ?: "now"
                     toast("Overlaps " + Fmt.day(clash.start) + " " + Fmt.time(this, clash.start) + "–" + ce)
                 } else {
-                    if (s == null) db.insert(st, endV) else db.update(s.id, st, endV)
+                    val noteV = noteEt.text.toString().trim()
+                    if (s == null) db.insert(st, endV, noteV) else db.update(s.id, st, endV, noteV)
                     selDay = dayStartOf(st)
                     logAnchor = st
                     dlg.dismiss()

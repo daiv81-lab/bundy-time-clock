@@ -156,8 +156,8 @@ object Exporter {
         val shifts = db.startedBetween(from, to)
 
         // ---- sheet 1: every shift
-        val s1 = SheetB(listOf(12, 7, 8, 12, 8, 9, 13))
-        s1.row(Txt("Date", 1), Txt("Day", 1), Txt("In", 1), Txt("Out date", 1), Txt("Out", 1), Txt("Hours", 1), Txt("Hours (h:mm)", 1))
+        val s1 = SheetB(listOf(12, 7, 8, 12, 8, 9, 13, 20))
+        s1.row(Txt("Date", 1), Txt("Day", 1), Txt("In", 1), Txt("Out date", 1), Txt("Out", 1), Txt("Hours", 1), Txt("Hours (h:mm)", 1), Txt("Order", 1))
         var sumH = 0.0
         var sumF = 0.0
         for (s in shifts) {
@@ -167,7 +167,7 @@ object Exporter {
                 Num(dateSerial(s.start), 2), Txt(dayName(s.start)), Num(timeFrac(s.start), 3),
                 Num(dateSerial(endMs), 2),
                 if (s.end == null) Txt("running") else Num(timeFrac(endMs), 3),
-                Num(dur / 3600000.0, 4), Num(dur / 86400000.0, 5)
+                Num(dur / 3600000.0, 4), Num(dur / 86400000.0, 5), Txt(s.note)
             )
             sumH += dur / 3600000.0
             sumF += dur / 86400000.0
@@ -175,7 +175,7 @@ object Exporter {
         val last1 = s1.rows
         s1.row(
             Txt("TOTAL", 8), Txt(""), Txt(""), Txt(""), Txt(""),
-            Frm("SUM(F2:F$last1)", sumH, 6), Frm("SUM(G2:G$last1)", sumF, 7)
+            Frm("SUM(F2:F$last1)", sumH, 6), Frm("SUM(G2:G$last1)", sumF, 7), Txt("")
         )
 
         // ---- sheet 2: one line per day (selected range)
@@ -193,6 +193,32 @@ object Exporter {
         val last3 = dailySheet(s3, prefs, db.startedBetween(monthStart, todayEnd(now)), monthStart, todayEnd(now), true, now)
         val s4 = SheetB(listOf(12, 7, 8, 9, 13, 10, 11))
         val last4 = dailySheet(s4, prefs, db.startedBetween(yearStart, todayEnd(now)), yearStart, todayEnd(now), true, now)
+
+        // ---- sheet 5: hours per order (selected range)
+        val s5 = SheetB(listOf(22, 8, 9, 13, 12, 12))
+        s5.row(Txt("Order", 1), Txt("Shifts", 1), Txt("Hours", 1), Txt("Hours (h:mm)", 1), Txt("First", 1), Txt("Last", 1))
+        val groups = LinkedHashMap<String, MutableList<Shift>>()
+        for (sh in shifts.filter { it.note.isNotBlank() }.sortedBy { it.note.lowercase() }) groups.getOrPut(sh.note) { ArrayList() }.add(sh)
+        val plain = shifts.filter { it.note.isBlank() }
+        var oH = 0.0
+        var oF = 0.0
+        var oN = 0.0
+        fun orderRow(name: String, list: List<Shift>) {
+            var dur = 0L
+            for (x in list) dur += Totals.dur(x, now)
+            s5.row(
+                Txt(name), Num(list.size.toDouble(), 0), Num(dur / 3600000.0, 4), Num(dur / 86400000.0, 5),
+                if (list.isEmpty()) Txt("") else Num(dateSerial(list.minOf { it.start }), 2),
+                if (list.isEmpty()) Txt("") else Num(dateSerial(list.maxOf { it.start }), 2)
+            )
+            oH += dur / 3600000.0
+            oF += dur / 86400000.0
+            oN += list.size
+        }
+        for ((k, v) in groups) orderRow(k, v)
+        orderRow("(no order)", plain)
+        val last5 = s5.rows
+        s5.row(Txt("TOTAL", 8), Num(oN, 8), Frm("SUM(C2:C$last5)", oH, 6), Frm("SUM(D2:D$last5)", oF, 7), Txt(""), Txt(""))
 
         val ns = "xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\""
         val rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -214,6 +240,7 @@ object Exporter {
                     "<Override PartName=\"/xl/worksheets/sheet2.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>" +
                     "<Override PartName=\"/xl/worksheets/sheet3.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>" +
                     "<Override PartName=\"/xl/worksheets/sheet4.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>" +
+                    "<Override PartName=\"/xl/worksheets/sheet5.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>" +
                     "<Override PartName=\"/xl/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml\"/>" +
                     "</Types>"
             )
@@ -225,7 +252,7 @@ object Exporter {
                 "xl/workbook.xml",
                 head + "<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"$rel\">" +
                     "<sheets><sheet name=\"Shifts\" sheetId=\"1\" r:id=\"rId1\"/><sheet name=\"Daily\" sheetId=\"2\" r:id=\"rId2\"/>" +
-                    "<sheet name=\"Month to date\" sheetId=\"3\" r:id=\"rId4\"/><sheet name=\"Year to date\" sheetId=\"4\" r:id=\"rId5\"/></sheets></workbook>"
+                    "<sheet name=\"Month to date\" sheetId=\"3\" r:id=\"rId4\"/><sheet name=\"Year to date\" sheetId=\"4\" r:id=\"rId5\"/><sheet name=\"Orders\" sheetId=\"5\" r:id=\"rId6\"/></sheets></workbook>"
             )
             put(
                 "xl/_rels/workbook.xml.rels",
@@ -234,6 +261,7 @@ object Exporter {
                     "<Relationship Id=\"rId2\" Type=\"$rel/worksheet\" Target=\"worksheets/sheet2.xml\"/>" +
                     "<Relationship Id=\"rId4\" Type=\"$rel/worksheet\" Target=\"worksheets/sheet3.xml\"/>" +
                     "<Relationship Id=\"rId5\" Type=\"$rel/worksheet\" Target=\"worksheets/sheet4.xml\"/>" +
+                    "<Relationship Id=\"rId6\" Type=\"$rel/worksheet\" Target=\"worksheets/sheet5.xml\"/>" +
                     "<Relationship Id=\"rId3\" Type=\"$rel/styles\" Target=\"styles.xml\"/></Relationships>"
             )
             put("xl/styles.xml", STYLES)
@@ -241,6 +269,7 @@ object Exporter {
             put("xl/worksheets/sheet2.xml", s2.xml(last2))
             put("xl/worksheets/sheet3.xml", s3.xml(last3))
             put("xl/worksheets/sheet4.xml", s4.xml(last4))
+            put("xl/worksheets/sheet5.xml", s5.xml(last5))
         }
     }
 }

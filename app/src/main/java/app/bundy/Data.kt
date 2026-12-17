@@ -7,44 +7,46 @@ import android.database.sqlite.SQLiteOpenHelper
 import java.util.Calendar
 
 /** One work shift. end == null means the shift is still running. */
-data class Shift(val id: Long, val start: Long, val end: Long?)
+data class Shift(val id: Long, val start: Long, val end: Long?, val note: String = "")
 
 class Db private constructor(ctx: Context) :
-    SQLiteOpenHelper(ctx.applicationContext, "bundy.db", null, 1) {
+    SQLiteOpenHelper(ctx.applicationContext, "bundy.db", null, 2) {
 
     override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE shifts (id INTEGER PRIMARY KEY AUTOINCREMENT, start_ms INTEGER NOT NULL, end_ms INTEGER)")
+        db.execSQL("CREATE TABLE shifts (id INTEGER PRIMARY KEY AUTOINCREMENT, start_ms INTEGER NOT NULL, end_ms INTEGER, note TEXT)")
         db.execSQL("CREATE INDEX idx_start ON shifts(start_ms)")
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) db.execSQL("ALTER TABLE shifts ADD COLUMN note TEXT")
+    }
 
     private fun list(sql: String, args: Array<String>): List<Shift> =
         readableDatabase.rawQuery(sql, args).use { c ->
             val out = ArrayList<Shift>()
             while (c.moveToNext()) {
-                out.add(Shift(c.getLong(0), c.getLong(1), if (c.isNull(2)) null else c.getLong(2)))
+                out.add(Shift(c.getLong(0), c.getLong(1), if (c.isNull(2)) null else c.getLong(2), c.getString(3) ?: ""))
             }
             out
         }
 
     fun open(): Shift? =
-        list("SELECT id,start_ms,end_ms FROM shifts WHERE end_ms IS NULL ORDER BY start_ms DESC LIMIT 1", emptyArray()).firstOrNull()
+        list("SELECT id,start_ms,end_ms,note FROM shifts WHERE end_ms IS NULL ORDER BY start_ms DESC LIMIT 1", emptyArray()).firstOrNull()
 
     fun recent(limit: Int): List<Shift> =
-        list("SELECT id,start_ms,end_ms FROM shifts ORDER BY start_ms DESC LIMIT $limit", emptyArray())
+        list("SELECT id,start_ms,end_ms,note FROM shifts ORDER BY start_ms DESC LIMIT $limit", emptyArray())
 
     /** Shifts that STARTED in [from, to). Hours are credited to the day a shift starts. */
     fun startedBetween(from: Long, to: Long): List<Shift> =
         list(
-            "SELECT id,start_ms,end_ms FROM shifts WHERE start_ms >= ? AND start_ms < ? ORDER BY start_ms",
+            "SELECT id,start_ms,end_ms,note FROM shifts WHERE start_ms >= ? AND start_ms < ? ORDER BY start_ms",
             arrayOf(from.toString(), to.toString())
         )
 
     /** Shifts that overlap [from, to] (running shifts count as open-ended). */
     fun overlapping(from: Long, to: Long, excludeId: Long): List<Shift> =
         list(
-            "SELECT id,start_ms,end_ms FROM shifts WHERE start_ms < ? AND (end_ms IS NULL OR end_ms > ?) AND id != ? ORDER BY start_ms",
+            "SELECT id,start_ms,end_ms,note FROM shifts WHERE start_ms < ? AND (end_ms IS NULL OR end_ms > ?) AND id != ? ORDER BY start_ms",
             arrayOf(to.toString(), from.toString(), excludeId.toString())
         )
 
@@ -63,16 +65,28 @@ class Db private constructor(ctx: Context) :
         writableDatabase.update("shifts", v, "id = ?", arrayOf(id.toString()))
     }
 
-    fun insert(start: Long, end: Long?): Long {
+    /** Most recently used distinct order tags, newest first. */
+    fun recentNotes(limit: Int): List<String> =
+        readableDatabase.rawQuery(
+            "SELECT note FROM shifts WHERE note IS NOT NULL AND note != '' GROUP BY note ORDER BY MAX(start_ms) DESC LIMIT $limit", null
+        ).use { c ->
+            val out = ArrayList<String>()
+            while (c.moveToNext()) out.add(c.getString(0))
+            out
+        }
+
+    fun insert(start: Long, end: Long?, note: String = ""): Long {
         val v = ContentValues().apply {
+            put("note", note)
             put("start_ms", start)
             if (end == null) putNull("end_ms") else put("end_ms", end)
         }
         return writableDatabase.insert("shifts", null, v)
     }
 
-    fun update(id: Long, start: Long, end: Long?) {
+    fun update(id: Long, start: Long, end: Long?, note: String? = null) {
         val v = ContentValues().apply {
+            if (note != null) put("note", note)
             put("start_ms", start)
             if (end == null) putNull("end_ms") else put("end_ms", end)
         }
